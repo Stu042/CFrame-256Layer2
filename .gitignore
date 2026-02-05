@@ -1,0 +1,14 @@
+Bin/**
+*.o
+*.bin
+*.nex
+*.map
+Code/*.lis
+**.o
+**.lis
+**.sym
+build/
+.tmp/**
+**.list
+obj/
+.vscode/launch.json

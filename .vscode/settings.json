@@ -1,0 +1,8 @@
+{
+  "files.associations": {
+    "*.asm": "z80-macroasm",
+    "*.inc": "z80-macroasm"
+  },
+  "editor.tabSize": 8,
+  "editor.insertSpaces": false,
+}
