@@ -1,6 +1,6 @@
 
 			SECTION		KERNEL_CODE
-			EXTERN		_VBlank, _Port123b, _SpriteData, _SpriteShape, _PrintOffset
+			EXTERN		_VBlank, _Port123b, _SpriteData, _SpriteShape
 
 			include		"includes.inc"
 
@@ -2025,25 +2025,34 @@ ExitKeyRead:
 
 
 	PUBLIC _InitDefaultPalette
+; ******************************************************************************
 ; void InitDefaultPalette(void) __z88dk_fastcall __preserves_regs(d,e,h,l,iyl,iyh);
+; Function: Setup the default ZX Next palette
+; ******************************************************************************
 _InitDefaultPalette:
 			xor	a
 			jr	InitPalette
 
 	PUBLIC InitPalette, _InitPalette
+; ******************************************************************************
 ; void InitPalette(uint8 *palette, uint8 paletteType) __z88dk_callee
+; Function Initilise the palette. Can be used to setup default palette
+; 8 bit palette or 9 bit palette.
 ; In:
-; palette => array
-; paletteType => 0 for default palette, 1 for 8 bit and 2 for 9 bit palette
+; 	palette => array
+; 	paletteType => 0 for default palette, 1 for 8 bit and 2 for 9 bit palette
+; ******************************************************************************
 _InitPalette:
 			pop	de	; return addr
 			pop	hl	; palette array ptr
 			dec	sp
 			pop	af	; a = mode
 			push	de
+; ******************************************************************************
 ; Setup default or specified palette and double buffering
 ; HL = palette (of 256 colours)
 ; A = 0 for default, 1 for 8 bit and 2 for 9 bit palette
+; ******************************************************************************
 InitPalette:
 			ld c,a
 			xor a
@@ -2139,164 +2148,293 @@ ReadNextRegsSYS:
 ; *******************************************************************************************************
 ;                               File System
 ; *******************************************************************************************************
-; *******************************************************************************************************
-filename:	db	"savegame.kingdom"
 
-	PUBLIC _SaveGame, SaveGame
-_SaveGame:
-SaveGame:
-			push	ix
-			call	GetSetDrive
-			ld	ix,filename
-			call	fcreate
-			and	a
-			jr	nz, @save	; created new file so now save
-			call	fOpen
-			jr	z,@exit		; cant open the existing file, aarrrgghhh
-@save:
-			ld	ix,$2000
-			ld	bc,$2000
-			ld	a,(handle)
-			call	fwrite
-			ld	a,(handle)
-			call	fClose
-@exit:
-			pop	ix
-			ret
+
 
 
 ; *******************************************************************************************************
-;   Get/Set the drive (get default drive)
+	PUBLIC _OverWriteFile, OverWriteFile
+; *******************************************************************************************************
+; uint8 OverWriteFile(uint8 *start, uint16 length, char *filename) __z88dk_callee __preserves_regs(iyl,iyh)
 ;
 ; *******************************************************************************************************
-PUBLIC GetSetDrive
-GetSetDrive:    
-			push		af																; no idea what it uses....
-			push		bc
-			push		de
-			push		hl
-			push		ix
 
-			xor		a																; set drive. 0 is default
+_OverWriteFile:
+			pop	hl	; save return address
+			pop	de	; start
+			pop	bc	; length
+			ex	(sp),hl	; replace return address and grab filename
+; *******************************************************************************************************
+; OverWriteFile
+; In:
+;	DE = start
+;	HL = filename
+;	BC = length
+; Returns:
+;	On error will print message to backbuffer
+;	L = EsxDos error code
+; *******************************************************************************************************
+OverWriteFile:
+			push	bc		; data length
+			push	de		; data start address
+			push	hl		; filename
+			call		GetSetDrive
+			jr		c,@FailedGetSetDrive
+			pop	ix				; grab filename
+			ld		b,ESX_MODE_CREATE_TRUNC + ESX_MODE_WRITE
+			call		fOpen
+			pop	ix				; grab data start address
+			pop	bc				; grab data length
+			jr		c,@FailedToOpen		; cant open the new or existing file, Ohno...Pop!
+			call		fWrite
+			jr		c,@FailedToWrite
+			call		fClose
+			jr		c,@FailedToClose
+			xor		a
+        		out		(0xfe),a
+			ret
+
+@FailedExit:
+			ld		a,68		; A = colour 68
+			ld		bc,0		; BC = yx position on screen
+			call		PrintProp	; HL = ptr to string, null terminated
+			pop	af
+			ld		l,a
+			ret
+
+@FailedGetSetDrive:
+			push	af
+			ld		a,1
+			out		(0xfe),a
+			ld		hl,SetDriveFailedErr
+			jr		@FailedExit
+@FailedToOpen:
+			push	af
+			ld		a,2
+			out		(0xfe),a
+			ld		hl,OpenFailedErr
+			jr		@FailedExit
+@FailedToWrite:
+			push	af
+			ld		a,3
+			out		(0xfe),a
+			ld		hl,WriteFailedErr
+			ld		a,255
+			jr		@FailedExit
+@FailedToClose:
+			push	af
+			ld		a,4
+			out		(0xfe),a
+			ld		hl,CloseFailedErr
+			jr		@FailedExit
+
+
+SetDriveFailedErr:	db "Set Drive failed",0
+OpenFailedErr:		db "Open failed",0
+WriteFailedErr:		db "Write failed",0
+CloseFailedErr:		db "Close failed",0
+
+
+; *******************************************************************************************************
+	PUBLIC _LoadFile, LoadFile
+; *******************************************************************************************************
+;   EsxDosError LoadFile(uint8 *start, uint16 length, char *filename) __z88dk_callee __preserves_regs(iyl,iyh);
+;
+; *******************************************************************************************************
+_LoadFile:
+			pop	hl	; save return address
+			pop	de	; mem start
+			pop	bc	; data length
+			ex	(sp),hl	; replace return address and grab filename
+; *******************************************************************************************************
+;   LoadFile
+; In:
+;	DE = start
+;	HL = filename
+;	BC = length
+; Returns:
+;	On error will print message to backbuffer
+;	L = EsxDos error code
+; *******************************************************************************************************
+LoadFile:
+			push	de				; mem start
+			push	bc				; data length
+			push	hl				; filename
+			call		GetSetDrive
+			jr		nc, @GetDriveOkay
+			ld		hl,SetDriveFailedErr
+			jr		@ExitFail
+@GetDriveOkay:
+			pop	ix				; grab filename
+			ld		a,(DefaultDrive)
+			ld		b,ESX_MODE_READ
+			call		fOpen
+			jr		nc,@OpenOkay		; cant open the new or existing file, Ohno...Pop!
+			pop	hl
+			pop	hl
+			ld		hl,OpenFailedErr
+			jr		@ExitFail
+@OpenOkay:
+			pop	bc				; length of data
+			pop	ix				; start of data
+			call		fRead
+			jr		nc,@ReadOkay
+			ld		hl,ReadFailedErr
+			jr		@ExitFail
+@ReadOkay:
+			call		fClose
+			jr		nc,@CloseOkay
+			ld		hl,CloseFailedErr
+			jr		@ExitFail
+@CloseOkay:
+			xor		a
+@ExitFail:
+			push	af
+			ld		a,68		; A = colour 68
+			ld		bc,0		; BC = yx position on screen
+			call		PrintProp	; HL = ptr to string, null terminated
+			pop	af
+			ld		l,a
+			ret
+
+ReadFailedErr:		db "Read failed",0
+
+; *******************************************************************************************************
+	PUBLIC _FileStats, FileStats
+; *******************************************************************************************************
+;   bool FileStats(char *filename) __z88dk_fastcall __preserves_regs(a, b, c, d, e, h, iyl,iyh);
+;
+; *******************************************************************************************************
+_FileStats:
+; *******************************************************************************************************
+;   FileStats
+; IN:
+;	HL = filename
+; OUT:
+;	L = esx dos error
+;	_FileStatsBuf = file stats
+;
+; *******************************************************************************************************
+FileStats:
+			push	hl
+			call		GetSetDrive
+			ld		(DefaultDrive),a
+			pop	ix
+			push	ix
+			pop	hl
+			ld		de,_FileStatsBuf
+			rst		$08
+			db		F_STAT
+			ld		l,a
+			ret
+
+
+; *******************************************************************************************************
+;   Get/Set the drive (get default drive), also pages in rom
+;
+; *******************************************************************************************************
+PUBLIC GetSetDrive, _GetSetDrive
+_GetSetDrive:
+GetSetDrive:
+			NextReg		$50,255			; page in rom															; make sure ROM is paged in
+			NextReg		$51,255			; page in rom
+			xor		a			; set drive. 0 is default
+			ld		(DefaultDrive),a
 			rst		$08
 			db		M_GETSETDRV
+			ret		c
 			ld		(DefaultDrive),a
-
-			pop		ix
-			pop		hl
-			pop		de
-			pop		bc
-			pop		af
 			ret
 
 
-; *******************************************************************************************************
-;   Function:   Create a new file
-;   In:     ix = filename pointer
-;   ret     a  = handle, 0 on error
-; *******************************************************************************************************
-PUBLIC fcreate
-fcreate:
-			ld		b,$0c
-			push		ix
-			pop		hl
-			ld		a,42
-			rst		$08
-			db		$9a
-			ld		(handle),a
-			ret
-
-; *******************************************************************************************************
-;   Function:   Open a file read for reading/writing
-;   In:     ix = filename
-;           b  = Open filemode
-;   ret     a  = handle, 0 on error
 ; *******************************************************************************************************
 PUBLIC fOpen
-fOpen:      
-			push		hl
-			push		ix
-			pop		hl
+; *******************************************************************************************************
+;   Function:   Open a file read for reading/writing, call GetSetDrive first, to page in rom and get the drive
+;   In:		IX = filename
+;		B  = Open filemode
+;   ret		A  = fileHandle, 0 on error
+; *******************************************************************************************************
+fOpen:
+			push	ix
+			pop	hl
+			xor		a
+			ld		(fileHandle),a
 			ld		a,(DefaultDrive)
 			rst		$08
 			db		F_OPEN
-			pop		hl
+			ret		c
+			ld		(fileHandle),a
 			ret
 
 
 ; *******************************************************************************************************
-;   Function    Read bytes from the open file
-;   In:     ix  = address to read into
-;           bc  = amount to read
-;   ret:        carry set = error
+PUBLIC fRead
 ; *******************************************************************************************************
-PUBLIC fread
-fread:
-			or		a																; is it zero?
-			ret		z																; if so return        
-
-			push		hl
-
-			push		ix
-			pop		hl
+;   Function    Read bytes from the open file
+;   In:		ix  = address to read into
+;		bc  = amount to read
+;   ret:	carry set = error
+; *******************************************************************************************************
+fRead:
+			push	ix
+			pop	hl
+			ld		a,(fileHandle)
 			rst		$08
 			db		F_READ
-
-			pop		hl
 			ret
 
+
+; *******************************************************************************************************
+PUBLIC fWrite
 ; *******************************************************************************************************
 ;   Function    Read bytes from the open file
-;   In:         ix  = address to read into
-;               bc  = amount to read
-;   ret:        carry set = error
+;   In:         A = file fileHandle
+;		IX  = address to write from
+;               BC  = amount to write
+;   ret:        Carry set = error
+;		BC = bytes actually written
 ; *******************************************************************************************************
-PUBLIC fwrite
-fwrite:
-			or		a																; is it zero?
-			ret		z																; if so return        
-
-			push		hl
-
-			push		ix
-			pop		hl
+fWrite:
+			push	ix
+			pop	hl
+			ld		a,(fileHandle)
 			rst		$08
 			db		F_WRITE
-
-			pop		hl
 			ret
 
-; *******************************************************************************************************
-;   Function:   Close open file
-;   In:     a  = handle
-;   ret     a  = handle, 0 on error
+
 ; *******************************************************************************************************
 PUBLIC fClose
-fClose:     
-			or		a																; is it zero?
-			ret		z																; if so return        
+; *******************************************************************************************************
+;   Function:   Close open file
+;   OUT:
+;		cf set on error and A=error code
+; *******************************************************************************************************
+fClose:
+			ld		a,(fileHandle)
+			ld		b,a
+			xor		a
+			ld		(fileHandle),a
+			ld		a,b
 			rst		$08
 			db		F_CLOSE
 			ret
 
 
-
 ; *******************************************************************************************************
 ;   Function    Read bytes from the open file
-;   In:         a   = file handle
-;               L   = Seek mode (0=start, 1=rel, 2=-rel)
+;   In:         a   = file fileHandle
+;               IXL  = Seek mode (0=start, 1=rel, 2=-rel)
 ;               BCDE = bytes to seek
 ;   ret:        BCDE = file pos from start
 ; *******************************************************************************************************
-PUBLIC fseek
-fseek:
-			push		ix
-			push		hl
+PUBLIC fSeek
+fSeek:
 			rst		$08
 			db		F_SEEK
-			pop		hl
-			pop		ix
 			ret
+
 
 
 ; *******************************************************************************************************
@@ -2545,7 +2683,6 @@ Load_Filename:		ds		MAX_FILENAME_LEN														; space to copy the filename -
 Bank50:			db		0																; Remmeber Bank 50
 Bank51:			db		0																; Remmeber Bank 51
 LoadBankWorkspace:	db		0																; Rememebr Bank 56
-_PrintOffset:		db		0																; offset from $4000
 
 
 ;   +0(1) '*'

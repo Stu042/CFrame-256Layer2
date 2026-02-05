@@ -75,12 +75,63 @@
 #define VK_NUM_KEYS	40
 
 
+
+/// Return code from file system calls.
+typedef enum ESX_DOS_ERROR {
+	ESX_Ok = 0,
+	ESX_Eok = 1,
+	ESX_Nonsense = 2,
+	ESX_Stend = 3,
+	ESX_Wrtype = 4,
+	ESX_Noent = 5,
+	ESX_Io = 6,
+	ESX_Inval = 7,
+	ESX_Acces = 8,
+	ESX_Nospc = 9,
+	ESX_Nxio = 10,
+	ESX_Nodrv = 11,
+	ESX_Nfile = 12,
+	ESX_Badf = 13,
+	ESX_Nodev = 14,
+	ESX_Overflow = 15,
+	ESX_Isdir = 16,
+	ESX_Notdir = 17,
+	ESX_Exist = 18,
+	ESX_Path = 19,
+	ESX_Sys = 20,
+	ESX_Nametoolong = 21,
+	ESX_Nocmd = 22,
+	ESX_Inuse = 23,
+	ESX_Rdonly = 24,
+	ESX_Verify = 25,
+	ESX_Loadingko = 26,
+	ESX_Dirinuse = 27,
+	ESX_Mapramactive = 28,
+	ESX_Drivebusy = 29,
+	ESX_Fsunknown = 30,
+	ESX_Devicebusy = 31,
+}EsxDosError;
+
+
+/// Calling FileStats() will populate this structure
+typedef struct FILE_STATS_BUFFER {
+	uint8 Star;		// +0(1) '*';
+	uint8 Q;		// +1(1) $81;
+	uint8 Attr;		// +2(1) file attributes (MS-DOS format);
+	uint16 TimeStamp;	// +3(2) timestamp (MS-DOS format);
+	uint16 DateStamp;	// +5(2) datestamp (MS-DOS format);
+	uint32 FileSize;	// +7(4) file size in bytes
+}FileStatsBuffer;
+
+
+
 #define BUFFER_SIZE (32)
 
 
 /////////////////////
 // Global variables
 
+/// General purpose buffer, usually used for text manipulation, has a size of BUFFER_SIZE.
 extern char Buffer[BUFFER_SIZE];
 extern char MadeBy[];
 extern char Version[8];
@@ -91,7 +142,6 @@ extern	uint8		Keys[VK_NUM_KEYS];
 extern	uint8		RawKeys[8];
 extern	SHWSprite	SpriteData[128];
 extern	uint8		SpriteShape[512];
-extern	uint8		PrintOffset;			// offset from $4000 for 
 
 
 /////////////////////
@@ -197,6 +247,19 @@ extern void InitPalette(uint8 *palette, uint8 paletteType) __z88dk_callee __pres
 
 // Same as InitPalette(uint8 *palette, uint8 paletteType); but with paletteType set to 0
 extern void InitDefaultPalette(void) __z88dk_fastcall __preserves_regs(d,e,h,l,iyl,iyh);
+
+
+// //////////////////////////////////////////////////////
+// File system functions
+
+extern EsxDosError OverWriteFile(uint8 *start, uint16 length, const char *filename) __z88dk_callee __preserves_regs(iyl,iyh);
+extern EsxDosError LoadFile(uint8 *start, uint16 length, const char *filename) __z88dk_callee __preserves_regs(iyl,iyh);
+
+// Set drive to default drive, pages in rom as well
+extern void GetSetDrive(void) __z88dk_fastcall;
+
+
+extern EsxDosError FileStats(char *filename) __z88dk_fastcall __preserves_regs(iyl,iyh);
 
 
 #endif	//__KERNEL_H__
